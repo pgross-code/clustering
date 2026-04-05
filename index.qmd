@@ -1,0 +1,283 @@
+---
+title: "index"
+format: html
+editor: visual
+---
+
+# Aufgabenblatt: Gruppe 6 — Unit 04: Clustering
+
+## Aufgabenstellung:
+
+-   **Thema:** Demonstration von *p-Hacking* in Wissenschaft/Unternehmen
+
+-   **Ziel:** Zeigen, wie durch wiederholtes Testen *falsche „signifikante“ Ergebnisse* entstehen
+
+-   **Lösung:** Korrektur für *wiederholten Testen* präsentieren
+
+## Schritt 1 - Rauschen erzeugen
+
+In diesem Schritt wird ein Datensatz erzeugt welcher aus einer abhängigen Variablen (`y`) und fünfzig unabhängigen Zufallsvariablen (`x1 bis x50`) besteht. Per Konstruktion gibt es keinen echten Zusammenhang.
+
+### Beispiel:
+
+-   Abhängige Variable *y* (Kriterium) =\> Krebsheilung: ja oder nein
+
+-   Unabhängigen Zufallsvariablen (x1 bis x50) =\> verschiedenste Lebensmittel
+
+### Ablauf:
+
+Erzeugen eines Datensatz mit `rnorm()`. Dieser Befehl erzeugt Zufallszahlen aus der Normalverteilung. Für die Reproduzierbarkeit nutzten wir `set.seed()`. Dieser Befehl garantiert, dass dieselben "random" erstellten Werte erzeugt werden wenn der Code ausgeführt wird.
+
+```{r}
+
+set.seed(110)
+
+n <- 200
+
+y <- rnorm(n)
+
+x <- replicate(50, rnorm(n))
+
+data <- data.frame(y, x)
+
+colnames(data) <- c("y", paste0("x", 1:50))
+
+write.csv(data, "data/simulated_data.csv", row.names = FALSE)
+
+# Daten anzeigen (hier zeigt es die ersten 6 Werte der )
+# head(data)
+```
+
+## Schritt 2 - p-Hacking
+
+In diesem Schritt wird auf das Phänomen des `p-Hacking` eingegangen. Dies ist ein selektives Berichten signifikanter Ergebnisse aus vielen Tests, ohne die *multiple Testproblematik* zu berücksichtigen. Diese sagt aus, dass bei steigender Anzahl von Tests, die Wahrscheinlichkeit steigt, mindestens ein Fehler zu machen.
+
+::: callout-tip
+## p-Wert:
+
+In der linearen Regression wird mit dem `p-Wert` geprüft, ob die unabhängige Variable (Prädiktor) einen signifikanten Einfluss auf die abhängige Variable (Kriterium) hat.
+
+Ein `p-Wert < 0.05` bedeutet meistens, dass der Regressionskoeffizient signifikant von Null verschieden ist. Die Nullhypothese H0 wird dann abgelehnt.
+:::
+
+### Beispiel:
+
+*H0:* Es gibt *keinen* signifikanten Zusammenhang zwischen Lebensmittel A und einer Krebsheilung.
+
+*HA:* Es gibt *einen* signifikanten Zusammenhang zwischen Lebensmittel A und einer Krebsheilung.
+
+Bei einer Untersuchung zur Heilung von Krebs und einer besonderen Ernährungsweise kann es dazu kommen, dass Forscher mit wiederholtem Testen auf denselben Datensatz, es leicht zu falsch-negativen Ergebnissen (Fehler 1. Art) kommen lassen können. Sie geben so vor, dass es einen Zusammenhang zwischen Krebsheilung und einer besonderen Ernährungsweise gibt. Obwohl in Wahrheit nicht so ist.
+
+### Ablauf:
+
+Für jede der 50 unabhängigen Variablen wird ein einfaches lineares Regressionsmodell berechnet und der zugehörige `p-Wert` extrahiert, der einen Signifikanzniveau von unter `0.05` (5%) hat.
+
+::: {.callout-tip appearance="simple"}
+## Signifikanzniveau (Irrtumswahrscheinlichkeit):
+
+Die maximal tolerierte Wahrscheinlichkeit, eine wahre `H0` fälschlicherweise abzulehnen, obwohl sie eigentlich richtig ist (Fehler 1. Art = False-Positive).
+:::
+
+Die folgende Schleife identifiziert, welche der 50 Prädiktoren einen signifikanten linearen Zusammenhang mit der Zielvariable `y` aufweisen.
+
+```{r}
+# Hilfsbibliothek für erweiterte Grafiken laden
+library(GGally)
+
+# Leere Liste: nimmt später die 50 Modelle auf
+models <- list()
+
+# Nullen-Vektor der Länge 50: Platz für 50 p-Werte
+p_values <- numeric(50)
+
+for (i in 1:50) {
+
+  # Formel "y ~ x1", … zusammensetzen und Modell berechnen
+  model <- lm(as.formula(paste("y ~ x", i, sep = "")), data = data)
+
+  # Modell i in der Liste speichern (models[[1]] bis models[[50]])
+  models[[i]] <- model
+
+  # p-Wert von xi aus der Modellzusammenfassung holen
+  # coefficients[2, 4]: Zeile 2 = xi-Koeffizient, Spalte 4 = p-Wert
+  p_values[i] <- summary(model)$coefficients[2, 4]
+}
+
+# Alle Modelle ausgeben
+models
+
+# Indizes der Variablen mit p-Wert < 0.05 (= statistisch signifikant)
+significant_vars <- which(p_values < 0.05)
+significant_vars
+```
+
+```{r}
+#| label: fig-histoplot
+#| fig-cap: "Einblick der Verteilung von 20 p-Werten und des zufälligen Vorkommens unter α < 0.05 (Eigene Darstellung)"
+
+hist(p_values, breaks = 20, main = "Verteilung der p-Werte")
+abline(v = 0.05, col = "red", lty = 2)
+```
+
+Mit folgender Ausgabe werden die signifikanten Modelle nach wiederholten Testen dargestellt.
+
+```{r}
+library(stargazer)
+
+#stargazer(models[1:10], type = "text")
+#stargazer(models[10:20], type = "text")
+#stargazer(models[20:30], type = "text")
+#stargazer(models[30:40], type = "text")
+#stargazer(models[40:50], type = "text")
+
+
+significant_models <- models[which(p_values < 0.05)]
+stargazer(significant_models, type = "text") # z.B. x4
+```
+
+## Schritt 3 - Die Auflösung
+
+Der vorangehende Codeabschnitt zeigt wie p-Hacking und wiederholtes Testen zu falschen Schlussfolgerungen führen. Die ausgegebenen signifikanten Modelle sollten nicht existieren, da keine zusammenhängende Effekte existieren.
+
+::: {.callout-caution appearance="simple"}
+## Erkenntnis:
+
+Notwendigkeit von Korrekturverfahren und transparenter Berichtserstattung beim wiederholten Testen.
+:::
+
+### Beispiel:
+
+H0: Es gibt keinen signifikanten Zusammenhang zwischen Lebensmittel A und einer Krebsheilung.
+
+HA: Es gibt einen signifikanten Zusammenhang zwischen Lebensmittel A und einer Krebsheilung.
+
+##### Fehler 1. Art - False-Positive:
+
+Angenommen, `x4` steht für Lebensmittel A und weist einen signifikanten p-Wert auf (`p < 0.05`). Die Nullhypothese wird abgelehnt, da scheinbar das Lebensmittel Krebs heilt.
+
+##### Fehler 2. Art:
+
+Umgekehrt: Wird kein signifikanter Zusammenhang entdeckt, obwohl das Lebensmittel tatsächlich wirkt, liegt ein Fehler 2. Art vor.
+
+::: callout-tip
+## Fazit:
+
+Annahme- und Ablehnungsbereiche sind nie vollständig trennscharf. D.h., eine Entscheidung kann auch innerhalb des Ablehnungsbereich falsch sein.
+:::
+
+## Schritt 4 - Die Lösung
+
+Bei 50 wiederholten Tests steigt die Wahrscheinlichkeit, mindestens einen Fehler 1. Art zu begehen, erheblich. Die Bonferroni-Korrektur begrenzt das Gesamtrisiko über alle Tests auf 5 %. α-Risiko muss also für alle Tests beschränkt werden!
+
+Das korrigierte Signifikanzniveau beträgt $α_{\text{adj}} = \frac{0.05}{50} = 0.001$.
+
+Jeder Einzeltest wird also am strengeren Niveau α=0.001 statt 0.05 bewertet.
+
+::: callout-important
+## Achtung:
+
+α-Niveau wird sehr stark nach unten korrigiert (sehr konservativ)
+:::
+
+Der folgende Codeabschnitt zeigt die manuelle Ermittlung der signifikanten Variablen mit dem korrigierten α:
+
+```{r}
+#| label: bonferroni-manuell
+
+# Signifikante Variablen mit korrigiertem α identifizieren
+significant_vars_corrected <- which(p_values < 0.05 / 50)
+significant_vars_corrected
+```
+
+::: callout-important
+## Achtung:
+
+Bonferroni-Korrektur fördert den *Fehler 2.Art*!
+
+-   D.h. Gefahr das Test nicht signifikant wird, obwohl eigentlich ein signifikanter Effekt besteht!
+:::
+
+```{r}
+# Anwendung Bonferroni-Korrektur
+adjusted_p_values <- p.adjust(p_values, method = "bonferroni")
+
+# Ergebnisse ausgeben
+print("Signifikante Variablen vor Bonferroni-Korrektur:")
+significant_vars <- which(p_values < 0.05)
+print(significant_vars)
+```
+
+```{r}
+library(ggplot2)
+# Daten vorbereiten: Variablen (x1 bis x50) und ihre p-Werte
+scatter_data <- data.frame(
+  Variable = factor(paste0("x", 1:50), levels = paste0("x", 1:50)),
+  p_value = p_values
+)
+
+# Farbige Markierung nach Signifikanz (p < 0.05)
+scatter_data$Signifikanz <- ifelse(scatter_data$p_value < 0.05, "Signifikant", "Nicht signifikant")
+
+# Scatterplot erstellen
+ggplot(scatter_data, aes(x = Variable, y = p_value, color = Signifikanz)) +
+  geom_point(size = 3) +
+  geom_hline(yintercept = 0.05, linetype = "dashed", color = "red", alpha = 0.5) +
+  labs(
+    title = "Scatterplot der p-Werte vor Bonferroni-Korrektur",
+    subtitle = "Farblich markiert nach Signifikanz (p < 0.05)",
+    x = "Variable (x1 bis x50)",
+    y = "p-Wert",
+    color = "Signifikanz"
+  ) +
+  scale_color_manual(values = c("Nicht signifikant" = "gray", "Signifikant" = "red")) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+```{r}
+print("Signifikante Variablen nach Bonferroni-Korrektur:")
+adjusted_significant_vars <- which(adjusted_p_values < 0.05)
+print(adjusted_significant_vars)
+```
+
+```{r}
+# Daten vorbereiten: Variablen (x1 bis x50) und ihre angepassten p-Werte
+scatter_data_adjusted <- data.frame(
+  Variable = factor(paste0("x", 1:50), levels = paste0("x", 1:50)),
+  p_value = adjusted_p_values
+)
+
+# Farbige Markierung nach Signifikanz (p < 0.001, da Bonferroni-Korrektur: 0.05/50 = 0.001)
+scatter_data_adjusted$Signifikanz <- ifelse(scatter_data_adjusted$p_value < 0.001, "Signifikant", "Nicht signifikant")
+
+# Scatterplot erstellen
+ggplot(scatter_data_adjusted, aes(x = Variable, y = p_value, color = Signifikanz)) +
+  geom_point(size = 3) +
+  geom_hline(yintercept = 0.001, linetype = "dashed", color = "red", alpha = 0.5) +
+  labs(
+    title = "Scatterplot der p-Werte nach Bonferroni-Korrektur",
+    subtitle = "Farblich markiert nach Signifikanz (p < 0.001)",
+    x = "Variable (x1 bis x50)",
+    y = "Angepasster p-Wert",
+    color = "Signifikanz"
+  ) +
+  scale_color_manual(values = c("Nicht signifikant" = "gray", "Signifikant" = "red")) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+## Quellen:
+
+-   Quatro Cheat Sheet: <https://www.datacamp.com/cheat-sheet/quarto-cheat-sheet-previously-known-as-r-markdown>
+
+-   `set.seed()`: <https://www.statology.org/set-seed-in-r/#:~:text=The%20set.,time%20you%20run%20the%20code.>
+
+-   Übersicht: R-Befehle: chrome-[extension://efaidnbmnnnibpcajpcglclefindmkaj/https://hsrm-mathematik.de/SS2025/Datenanalyse-mit-R/R-Code-Uebersicht(LMU-Statistik).pdf](extension://efaidnbmnnnibpcajpcglclefindmkaj/https://hsrm-mathematik.de/SS2025/Datenanalyse-mit-R/R-Code-Uebersicht(LMU-Statistik).pdf)
+
+-   Generelles Statistik-Wissen mit "studyflix": [https://studyflix.de/statistik/](https://studyflix.de/statistik/signifikanzniveau-1587)
+
+-   p-Wert: <https://flexikon.doccheck.com/de/P-Wert>
+
+-   Signifikanzniveau: <https://flexikon.doccheck.com/de/Signifikanzniveau>
+
+-   Fehler 1.Art und 2.Art: <https://de.wikipedia.org/wiki/Fehler_1._und_2._Art>
